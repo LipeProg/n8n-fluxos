@@ -1,0 +1,96 @@
+{
+  "name": "Teste de Integração - LuisAPI",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "ecda81e3-df84-4b13-935b-07e3e5998da0",
+      "name": "Iniciar execução",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -384,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const dados = {\n  serie: [\n    {\n      periodo: '2024',\n      granularidade: 'ANUAL',\n      valor: 1500\n    },\n    {\n      periodo: '2025',\n      granularidade: 'ANUAL',\n      valor: 1800\n    }\n  ],\n  granularidade: 'ANUAL',\n  diagnostico: {\n    fonte: 'Teste n8n',\n    registrosRecebidos: 2\n  }\n};\n\nreturn [{ json: dados }];"
+      },
+      "id": "819bd7b4-919e-4b3b-9121-40cbadff5027",
+      "name": "Preparar dados",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -144,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "http://host.docker.internal:3001/indicator-values/populacao-recife",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "11522479-4ec9-4039-9e3a-41ff0ed7aae1",
+      "name": "Enviar para LuisAPI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        112,
+        -80
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "k59cnBmeN5pzcz7b",
+          "name": "Header Auth account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Iniciar execução": {
+      "main": [
+        [
+          {
+            "node": "Preparar dados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar dados": {
+      "main": [
+        [
+          {
+            "node": "Enviar para LuisAPI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "9ebd1738-3580-4445-83e9-944184817431",
+  "meta": {
+    "instanceId": "c7c5e1203ccb63a5ed27250764fa0f5a5e89db56da8d8c6ee9e6e96aed0238d8"
+  },
+  "nodeGroups": [],
+  "id": "LxTQSvxbIDsQurr2",
+  "tags": []
+}
