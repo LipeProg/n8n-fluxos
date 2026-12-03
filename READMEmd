@@ -1,0 +1,48 @@
+# Repositório de Fluxos n8n
+
+## Objetivo
+
+Este repositório armazena os fluxos de automação desenvolvidos utilizando n8n, com controle de versão por Git.
+
+O projeto tem como finalidade organizar, documentar e versionar automações de integração de dados, processamento de informações e alimentação de APIs.
+
+## Estrutura
+
+```text
+n8n-fluxos/
+├── README.md
+├── .gitignore
+├── workflows/
+│   ├── testes/
+│   └── indicadores/
+└── docs/
+```
+
+## Organização dos fluxos
+
+- `workflows/testes/`: fluxos utilizados para testes de integração e aprendizagem.
+- `workflows/indicadores/`: fluxos relacionados à automação de indicadores.
+- `docs/`: documentação técnica e registros do projeto.
+
+## Tecnologias
+
+- n8n
+- Docker
+- PostgreSQL
+- Node.js
+- APIs REST
+- Git e GitHub
+
+## Versionamento
+
+Os fluxos serão exportados em formato JSON e armazenados neste repositório.
+
+Cada alteração relevante deverá ser registrada por meio de commits no Git.
+
+## Projeto de integração
+
+O primeiro fluxo será responsável por testar a comunicação entre n8n, LuisAPI e PostgreSQL.
+
+**Fluxo previsto:**
+
+n8n → LuisAPI → PostgreSQL
