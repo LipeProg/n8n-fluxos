@@ -1,0 +1,230 @@
+{
+  "name": "Web Scraping - Ocupacoes com mais vinculos no Recife",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "1b6f0a10-7f7d-4f83-9c13-000000000001",
+      "name": "Iniciar coleta",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [\n  {\n    json: {\n      nomeFonte: \"Observatório de Pernambuco - Condepe/Fidem\",\n      municipio: \"Recife\",\n      codigoIbge: \"2611606\",\n      anoReferencia: 2025,\n      limiteRegistros: 15,\n      urlFonte: \"https://cf.pe.gov.br/observatorio/municipios/2611606\"\n    }\n  }\n];"
+      },
+      "id": "1b6f0a10-7f7d-4f83-9c13-000000000002",
+      "name": "Configuração",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.urlFonte }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (compatible; n8n-web-scraping/1.0)"
+            },
+            {
+              "name": "Accept",
+              "value": "text/html,application/xhtml+xml"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "data"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "1b6f0a10-7f7d-4f83-9c13-000000000003",
+      "name": "HTTP Request - Acessar página",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "sourceData": "json",
+        "dataPropertyName": "data",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "legenda",
+              "cssSelector": "h3.trabalho__sub:contains(\"Ocupações com mais vínculos\") + table.barras > caption",
+              "returnValue": "text"
+            },
+            {
+              "key": "codigosCbo",
+              "cssSelector": "h3.trabalho__sub:contains(\"Ocupações com mais vínculos\") + table.barras > tbody > tr .barras__cod",
+              "returnValue": "text",
+              "returnArray": true
+            },
+            {
+              "key": "quantidades",
+              "cssSelector": "h3.trabalho__sub:contains(\"Ocupações com mais vínculos\") + table.barras > tbody > tr .barras__valor",
+              "returnValue": "text",
+              "returnArray": true
+            },
+            {
+              "key": "ocupacoes",
+              "cssSelector": "h3.trabalho__sub:contains(\"Ocupações com mais vínculos\") + table.barras > tbody > tr > th[scope=\"row\"]",
+              "returnValue": "text",
+              "skipSelectors": ".barras__cod",
+              "returnArray": true
+            }
+          ]
+        },
+        "options": {
+          "trimValues": true,
+          "cleanUpText": true
+        }
+      },
+      "id": "1b6f0a10-7f7d-4f83-9c13-000000000004",
+      "name": "HTML - Extrair tabela de ocupações",
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        940,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const { legenda, ocupacoes, codigosCbo, quantidades } = $input.first().json;\nconst { municipio } = $(\"Configuração\").first().json;\nconst ano = String(legenda ?? \"\").match(/\\bem\\s+(\\d{4})\\s*$/i);\nconst anoReferencia = ano ? Number(ano[1]) : null;\nconst erros = [];\nlet registros = [];\n\nif (!ocupacoes?.length) {\n  erros.push(\"A tabela de ocupações não retornou nenhuma linha.\");\n} else if (codigosCbo?.length !== ocupacoes.length || quantidades?.length !== ocupacoes.length) {\n  erros.push(\"A tabela retornou quantidades diferentes de nomes, códigos CBO e totais.\");\n} else {\n  registros = ocupacoes.map((ocupacao, indice) => {\n    const quantidade = String(quantidades[indice] ?? \"\").trim();\n    const quantidadeValida = /^(?:\\d+|\\d{1,3}(?:\\.\\d{3})+)$/.test(quantidade);\n\n    return {\n      ocupacao,\n      codigo_cbo: String(codigosCbo[indice] ?? \"\").trim() || null,\n      quantidade_vinculos: quantidadeValida ? Number(quantidade.replace(/\\./g, \"\")) : null,\n      ano_referencia: anoReferencia,\n      municipio\n    };\n  });\n}\n\nreturn [{ json: { municipio, ano_referencia: anoReferencia, registros, erros } }];"
+      },
+      "id": "1b6f0a10-7f7d-4f83-9c13-000000000005",
+      "name": "Code - Organizar registros",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1180,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const resultado = $input.first().json;\nconst { anoReferencia, limiteRegistros } = $(\"Configuração\").first().json;\nconst { registros } = resultado;\nconst erros = [...resultado.erros];\n\nif (resultado.ano_referencia === null) {\n  erros.push(\"Não foi possível identificar o ano de referência na legenda da tabela.\");\n} else if (resultado.ano_referencia !== anoReferencia) {\n  erros.push(`Esperado o ano ${anoReferencia}, mas a fonte publicou ${resultado.ano_referencia}.`);\n}\n\nif (registros.length !== limiteRegistros) {\n  erros.push(`Esperados ${limiteRegistros} registros, recebidos ${registros.length}.`);\n}\n\nfor (const [indice, registro] of registros.entries()) {\n  const prefixo = `Registro ${indice + 1}`;\n\n  if (typeof registro.ocupacao !== \"string\" || !registro.ocupacao.trim()) {\n    erros.push(`${prefixo}: ocupação ausente ou inválida.`);\n  }\n\n  const cboValido = registro.codigo_cbo === null\n    ? registro.ocupacao?.toLowerCase() === \"ocupação não informada\"\n    : /^\\d{6}$/.test(registro.codigo_cbo);\n\n  if (!cboValido) {\n    erros.push(`${prefixo}: código CBO ausente ou inválido.`);\n  }\n\n  if (!Number.isSafeInteger(registro.quantidade_vinculos) || registro.quantidade_vinculos < 0) {\n    erros.push(`${prefixo}: quantidade de vínculos inválida.`);\n  }\n}\n\nreturn [{\n  json: {\n    ...resultado,\n    total_registros: registros.length,\n    validacao_aprovada: erros.length === 0,\n    erros\n  }\n}];"
+      },
+      "id": "1b6f0a10-7f7d-4f83-9c13-000000000006",
+      "name": "Code - Validar registros",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1420,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const resultado = $input.first().json;\n\nreturn [\n  {\n    json: {\n      status: resultado.validacao_aprovada ? \"SUCESSO\" : \"ATENÇÃO\",\n      fonte: $(\"Configuração\").first().json.nomeFonte,\n      municipio: resultado.municipio,\n      ano_referencia: resultado.ano_referencia,\n      total_registros_extraidos: resultado.total_registros,\n      validacao_aprovada: resultado.validacao_aprovada,\n      erros: resultado.erros,\n      registros: resultado.registros\n    }\n  }\n];"
+      },
+      "id": "1b6f0a10-7f7d-4f83-9c13-000000000007",
+      "name": "Code - Resumo da coleta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1660,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Iniciar coleta": {
+      "main": [
+        [
+          {
+            "node": "Configuração",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuração": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request - Acessar página",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request - Acessar página": {
+      "main": [
+        [
+          {
+            "node": "HTML - Extrair tabela de ocupações",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTML - Extrair tabela de ocupações": {
+      "main": [
+        [
+          {
+            "node": "Code - Organizar registros",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Organizar registros": {
+      "main": [
+        [
+          {
+            "node": "Code - Validar registros",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Validar registros": {
+      "main": [
+        [
+          {
+            "node": "Code - Resumo da coleta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1b6f0a10-7f7d-4f83-9c13-000000000008",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}
