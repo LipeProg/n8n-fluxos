@@ -1,0 +1,199 @@
+{
+  "name": "Análise da Base ANEEL - Geração Distribuída",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "ce4cc3c7-69c5-400c-bd2c-4a9b4990a23b",
+      "name": "Iniciar análise",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst fs = require('fs');\n\nconst caminho = '/data/aneel/empreendimento-geracao-distribuida.csv';\n\n// Códigos IBGE das 27 capitais brasileiras\nconst capitais = new Set([\n  '1200401', // Rio Branco\n  '2704302', // Maceió\n  '1600303', // Macapá\n  '1302603', // Manaus\n  '2927408', // Salvador\n  '2304400', // Fortaleza\n  '5300108', // Brasília\n  '3205309', // Vitória\n  '5208707', // Goiânia\n  '2111300', // São Luís\n  '5103403', // Cuiabá\n  '5002704', // Campo Grande\n  '3106200', // Belo Horizonte\n  '1501402', // Belém\n  '2507507', // João Pessoa\n  '4106902', // Curitiba\n  '2611606', // Recife\n  '2211001', // Teresina\n  '3304557', // Rio de Janeiro\n  '2408102', // Natal\n  '4314902', // Porto Alegre\n  '1100205', // Porto Velho\n  '1400100', // Boa Vista\n  '4205407', // Florianópolis\n  '2800308', // Aracaju\n  '3550308', // São Paulo\n  '1721000'  // Palmas\n]);\n\n// Variáveis de controle\nlet cabecalho = null;\nlet resto = '';\n\nlet registrosLidos = 0;\nlet registrosCapitais = 0;\nlet registrosAgrupados = 0;\nlet registrosIgnorados = 0;\n\nconst exemplosIgnorados = [];\nconst agrupamentos = new Map();\n\n// Separa os campos respeitando aspas e delimitadores\nfunction separarCSV(linha) {\n  const campos = [];\n  let campo = '';\n  let dentroDeAspas = false;\n\n  for (let i = 0; i < linha.length; i++) {\n    const caractere = linha[i];\n\n    if (caractere === '\"') {\n      if (dentroDeAspas && linha[i + 1] === '\"') {\n        campo += '\"';\n        i++;\n      } else {\n        dentroDeAspas = !dentroDeAspas;\n      }\n    } else if (caractere === ';' && !dentroDeAspas) {\n      campos.push(campo);\n      campo = '';\n    } else {\n      campo += caractere;\n    }\n  }\n\n  campos.push(campo);\n\n  return campos;\n}\n\n// Processa uma linha do CSV\nfunction processarLinha(linha) {\n  if (!linha.trim()) return;\n\n  registrosLidos++;\n\n  const valores = separarCSV(linha);\n\n  // Primeira linha: cabeçalho\n  if (!cabecalho) {\n    cabecalho = valores.map((campo, indice) => {\n      return indice === 0\n        ? campo.replace(/^\\uFEFF/, '')\n        : campo;\n    });\n\n    return;\n  }\n\n  // Transforma a linha em objeto\n  const registro = Object.fromEntries(\n    cabecalho.map((coluna, indice) => [\n      coluna,\n      valores[indice] ?? ''\n    ])\n  );\n\n  const codigo = registro.CodMunicipioIbge?.trim() ?? '';\n\n  // Filtra somente as capitais\n  if (!capitais.has(codigo)) return;\n\n  registrosCapitais++;\n\n  const municipio = registro.NomMunicipio?.trim() ?? '';\n  const fonte = registro.DscFonteGeracao?.trim() ?? '';\n  const periodo = registro.AnmPeriodoReferencia?.trim() ?? '';\n\n  // Validação da potência\n  const potenciaOriginal =\n    registro.MdaPotenciaInstaladaKW?.trim() ?? '';\n\n  const potencia = potenciaOriginal === ''\n    ? NaN\n    : Number(potenciaOriginal.replace(',', '.'));\n\n  // Identifica registros inválidos\n  if (\n    !municipio ||\n    !periodo ||\n    !Number.isFinite(potencia)\n  ) {\n    registrosIgnorados++;\n\n    if (exemplosIgnorados.length < 9) {\n      exemplosIgnorados.push({\n        municipio,\n        codigoMunicipio: codigo,\n        fonteGeracao: fonte,\n        periodoReferencia: periodo,\n        potenciaOriginal,\n        motivo: !municipio\n          ? 'Município ausente'\n          : !fonte\n            ? 'Fonte ausente'\n            : !periodo\n              ? 'Período ausente'\n              : 'Potência inválida'\n      });\n    }\n\n    return;\n  }\n\n\n  const fonteClassificada = fonte || 'Fonte não informada';\n  \n  // Agrupa por município, fonte e período\nconst chave = `${codigo}|${fonteClassificada}|${periodo}`;\n\n  if (!agrupamentos.has(chave)) {\n    agrupamentos.set(chave, {\n      municipio,\n      codigoMunicipio: codigo,\n      fonteGeracao: fonteClassificada,\n      periodoReferencia: periodo,\n      quantidadeEmpreendimentos: 0,\n      potenciaTotalKW: 0\n    });\n  }\n\n  const grupo = agrupamentos.get(chave);\n\n  grupo.quantidadeEmpreendimentos++;\n  grupo.potenciaTotalKW += potencia;\n\n  registrosAgrupados++;\n}\n\n// Leitura do arquivo em streaming\nreturn await (async () => {\n  const stream = fs.createReadStream(caminho, {\n    encoding: 'utf8'\n  });\n\n  for await (const trecho of stream) {\n    resto += trecho;\n\n    const linhas = resto.split('\\n');\n\n    // Guarda a última linha, que pode estar incompleta\n    resto = linhas.pop();\n\n    for (const linha of linhas) {\n      processarLinha(linha.replace(/\\r$/, ''));\n    }\n  }\n\n  // Processa a última linha do arquivo\n  if (resto.trim()) {\n    processarLinha(resto.replace(/\\r$/, ''));\n  }\n\n  // Diagnóstico geral\n  const diagnostico = {\n    registrosLidos,\n    registrosCapitais,\n    registrosAgrupados,\n    registrosIgnorados,\n    gruposEncontrados: agrupamentos.size\n  };\n  const gruposSemFonte = Array.from(agrupamentos.values())\n  .filter(grupo => grupo.fonteGeracao === 'Fonte não informada');\n\n\n  const resumoIgnorados = {\n  total: exemplosIgnorados.length,\n  motivos: {}\n  };\n  \n  for (const registro of exemplosIgnorados) {\n    resumoIgnorados.motivos[registro.motivo] =\n      (resumoIgnorados.motivos[registro.motivo] || 0) + 1;\n  }\n  \n  console.log(resumoIgnorados);\n  console.log(exemplosIgnorados);\n  // Resultado final\nreturn [\n  {\n    json: {\n      diagnostico,\n      exemplosIgnorados: exemplosIgnorados,\n      gruposSemFonte\n    }\n  }\n];\n})();\n"
+      },
+      "id": "337034f0-9db5-4213-9a72-29c66f61faf2",
+      "name": "Ler cabeçalho do CSV",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        368,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst configuracao = {\n  // Identificação do fluxo\n  nomeIndicador: 'Potência instalada de geração distribuída por fonte',\n  versaoFluxo: 'v2 2026-12-10 (integração com LuisAPI)',\n\n  // Configuração da LuisAPI\n  luisApiBaseUrl: 'http://host.docker.internal:3001',\n  slugFixo: '',\n\n  // Recorte territorial\n  municipioIbge: '2611606',\n\n  // Capitais utilizadas na análise comparativa\n  capitais: [\n    '1200401', // Rio Branco\n    '2704302', // Maceió\n    '1600303', // Macapá\n    '1302603', // Manaus\n    '2927408', // Salvador\n    '2304400', // Fortaleza\n    '5300108', // Brasília\n    '3205309', // Vitória\n    '5208707', // Goiânia\n    '2111300', // São Luís\n    '5103403', // Cuiabá\n    '5002704', // Campo Grande\n    '3106200', // Belo Horizonte\n    '1501402', // Belém\n    '2507507', // João Pessoa\n    '4106902', // Curitiba\n    '2611606', // Recife\n    '2211001', // Teresina\n    '3304557', // Rio de Janeiro\n    '2408102', // Natal\n    '4314902', // Porto Alegre\n    '1100205', // Porto Velho\n    '1400100', // Boa Vista\n    '4205407', // Florianópolis\n    '2800308', // Aracaju\n    '3550308', // São Paulo\n    '1721000'  // Palmas\n  ],\n\n  // Dados da fonte e integração\n  fonteDados: {\n    nome: 'ANEEL - Geração Distribuída (MMGD)',\n    processPath: '/datasets/aneel/geracao-distribuida/process',\n    jobsPath: '/datasets/aneel/jobs',\n    pageSize: 1000\n  }\n};\n\nreturn [\n  {\n    json: configuracao\n  }\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "d7c61c4e-1f51-4039-89c7-cd43438f5323",
+      "name": "Configuração"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Loop over input items and add a new field called 'myNewField' to the JSON of each one\nfor (const item of $input.all()) {\n  item.json.myNewField = 1;\n}\n\nreturn $input.all();"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        624,
+        -272
+      ],
+      "id": "78354dee-6653-4fc3-a779-cacc0961c4ba",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.luisApiBaseUrl + $json.fonteDados.processPath}}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        0
+      ],
+      "id": "4ed8ffa3-f546-4ba7-98ab-40e056690288",
+      "name": "Iniciar processamento ANEEL.",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "McWijf2a6JmcwSUY",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": " http://host.docker.internal:3001/datasets/aneel/jobs/eb2a4955-8b49-4534-ac99-5c928f614137",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        0
+      ],
+      "id": "c4e374e0-6b43-4b74-ab07-fe7658fade82",
+      "name": "Consultar status ANEEL",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "McWijf2a6JmcwSUY",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": " http://host.docker.internal:3001/datasets/aneel/jobs/eb2a4955-8b49-4534-ac99-5c928f614137/result?page=1&limit=1000",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        896,
+        0
+      ],
+      "id": "68617a78-e24e-4cfb-a8c6-81540ae18e45",
+      "name": "Consultar dados ANEEL",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "McWijf2a6JmcwSUY",
+          "name": "Header Auth account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Iniciar análise": {
+      "main": [
+        [
+          {
+            "node": "Configuração",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuração": {
+      "main": [
+        [
+          {
+            "node": "Iniciar processamento ANEEL.",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Iniciar processamento ANEEL.": {
+      "main": [
+        [
+          {
+            "node": "Consultar status ANEEL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar status ANEEL": {
+      "main": [
+        [
+          {
+            "node": "Consultar dados ANEEL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "aa0898e8-5b64-4585-88a7-58b46b5979e4",
+  "meta": {
+    "instanceId": "4c860fe7b79d1d7d8d242ea473f78bb4441fc45ccb44599323db8f5385d82978"
+  },
+  "nodeGroups": [],
+  "id": "7qqG2RnPjfuROj1o",
+  "tags": []
+}

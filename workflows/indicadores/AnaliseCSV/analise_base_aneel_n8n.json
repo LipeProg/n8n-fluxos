@@ -1,0 +1,52 @@
+{
+  "name": "Análise da Base ANEEL - Geração Distribuída",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "4a0c9e3d-9c7e-4b17-a5d2-1a1b8d8c1001",
+      "name": "Iniciar análise",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const fs = require('fs');\n\nconst caminho = '/data/aneel/empreendimento-geracao-distribuida.csv';\nconst fd = fs.openSync(caminho, 'r');\n\ntry {\n  // Lê somente os primeiros 64 KB; não carrega o CSV inteiro.\n  const buffer = Buffer.alloc(64 * 1024);\n  const bytesLidos = fs.readSync(fd, buffer, 0, buffer.length, 0);\n  const amostra = buffer.toString('utf8', 0, bytesLidos);\n\n  // Extrai a primeira linha, tratando cabeçalhos com BOM e CRLF.\n  const primeiraLinha = amostra.split(/\\r?\\n/, 1)[0].replace(/^\\uFEFF/, '');\n\n  return [{\n    json: {\n      arquivo: caminho,\n      bytesLidos,\n      cabecalho: primeiraLinha,\n      observacao: 'Somente os primeiros 64 KB foram lidos. O CSV completo não foi carregado.'\n    }\n  }];\n} finally {\n  fs.closeSync(fd);\n}"
+      },
+      "id": "4a0c9e3d-9c7e-4b17-a5d2-1a1b8d8c1002",
+      "name": "Ler cabeçalho do CSV",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Iniciar análise": {
+      "main": [
+        [
+          {
+            "node": "Ler cabeçalho do CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}
